@@ -15,6 +15,8 @@
         "infer-conventions",
         "laravel-best-practices",
         "testing-best-practices",
+        "configuring-horizon",
+        "telescope-debugging",
         "tailwindcss-development"
     ]
 }

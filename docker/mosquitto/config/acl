@@ -1,0 +1,7 @@
+# The Laravel subscriber reads every device's readings (and $SYS for the healthcheck).
+user ingestor
+topic read devices/+/readings
+topic read $SYS/#
+
+# Each device may only publish to its own topic: the MQTT username is the device ID.
+pattern write devices/%u/readings
