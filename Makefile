@@ -3,13 +3,14 @@ ARTISAN := $(COMPOSE) exec app php artisan
 
 .PHONY: up down build restart logs shell migrate fresh test publish-sample
 
-## Build images, start every service, install dependencies, then migrate and seed.
+## Build images, start every service, install dependencies, migrate and seed, then write the broker's device credentials.
 up:
 	@test -f .env || cp .env.example .env
 	$(COMPOSE) up -d --build --wait
 	$(COMPOSE) exec app composer install --no-interaction
 	@grep -q '^APP_KEY=base64' .env || $(ARTISAN) key:generate --no-interaction
 	$(ARTISAN) migrate --seed --force
+	$(ARTISAN) mqtt:sync-credentials
 
 down:
 	$(COMPOSE) down
@@ -29,15 +30,16 @@ shell:
 migrate:
 	$(ARTISAN) migrate --force
 
-## Drop every table and re-run all migrations and seeders.
+## Drop every table, re-run all migrations and seeders, and refresh the broker's device credentials.
 fresh:
 	$(ARTISAN) migrate:fresh --seed --force
+	$(ARTISAN) mqtt:sync-credentials
 
 ## Run the test suite inside the app container, against real Postgres and Redis.
 test:
 	$(ARTISAN) config:clear --ansi
 	$(ARTISAN) test $(ARGS)
 
-## Publish sample MQTT readings (the command is added in Phase 4).
+## Publish sample MQTT readings as a device, e.g. ARGS="--count=3 --above --duplicate".
 publish-sample:
 	$(ARTISAN) mqtt:publish-sample $(ARGS)

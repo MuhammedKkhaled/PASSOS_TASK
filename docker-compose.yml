@@ -59,10 +59,8 @@ services:
   mqtt-subscriber:
     <<: *app
     command: ["php", "artisan", "mqtt:subscribe"]
+    # SIGTERM interrupts the client loop and disconnects cleanly.
     stop_signal: SIGTERM
-    # The mqtt:subscribe command is built in Phase 4. Until then this service only
-    # starts with `docker compose --profile mqtt up`. Remove the profile in Phase 4.
-    profiles: ["mqtt"]
 
   postgres:
     image: postgres:16-alpine
@@ -111,6 +109,8 @@ services:
     volumes:
       - ./docker/mosquitto/config:/mosquitto/config:ro
       - ./docker/mosquitto/init.sh:/opt/mosquitto/init.sh:ro
+      # Device password file written by `php artisan mqtt:sync-credentials`.
+      - ./storage/app/mosquitto:/mosquitto/devices:ro
       - mosquitto-data:/mosquitto/data
     healthcheck:
       test:

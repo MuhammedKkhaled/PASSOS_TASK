@@ -7,12 +7,15 @@ use App\Enums\UserRole;
 use App\Models\Company;
 use App\Models\Device;
 use App\Models\User;
+use App\Services\MqttDeviceCredentials;
 use Illuminate\Database\Seeder;
 
 /**
  * Two demo companies with different alert thresholds, two devices and one
  * admin each. Idempotent: re-running updates rows in place and rotates the
- * seeded tokens, which are printed to the console and never stored in git.
+ * seeded tokens, which are printed to the console and never stored in git,
+ * together with each device's MQTT password. The broker learns those
+ * passwords from `php artisan mqtt:sync-credentials` (run by `make up`).
  */
 class DemoTenantSeeder extends Seeder
 {
@@ -38,7 +41,7 @@ class DemoTenantSeeder extends Seeder
         ],
     ];
 
-    public function run(): void
+    public function run(MqttDeviceCredentials $mqttCredentials): void
     {
         $rows = [];
 
@@ -48,7 +51,7 @@ class DemoTenantSeeder extends Seeder
                 ['alert_threshold' => $definition['threshold']],
             );
 
-            $company->run(function () use ($company, $definition, &$rows): void {
+            $company->run(function () use ($company, $definition, $mqttCredentials, &$rows): void {
                 $admin = User::query()->updateOrCreate(
                     ['email' => $definition['admin_email']],
                     [
@@ -59,7 +62,7 @@ class DemoTenantSeeder extends Seeder
                     ],
                 );
 
-                $rows[] = [$company->name, 'admin', $admin->email, $this->rotateToken($admin, TokenAbility::forAdmin())];
+                $rows[] = [$company->name, 'admin', $admin->email, $this->rotateToken($admin, TokenAbility::forAdmin()), '-'];
 
                 foreach ($definition['devices'] as $serial => $name) {
                     $device = Device::query()->updateOrCreate(
@@ -67,13 +70,20 @@ class DemoTenantSeeder extends Seeder
                         ['name' => $name, 'is_active' => true],
                     );
 
-                    $rows[] = [$company->name, 'device', $device->id, $this->rotateToken($device, TokenAbility::forDevice())];
+                    $rows[] = [
+                        $company->name,
+                        'device',
+                        $device->id,
+                        $this->rotateToken($device, TokenAbility::forDevice()),
+                        $mqttCredentials->passwordFor($device),
+                    ];
                 }
             });
         }
 
         $this->command->info('Demo tenants seeded. Admin password: '.self::ADMIN_PASSWORD);
-        $this->command->table(['Company', 'Principal', 'Email / device ID', 'Bearer token'], $rows);
+        $this->command->info('MQTT username = device ID. Publish to devices/{device ID}/readings.');
+        $this->command->table(['Company', 'Principal', 'Email / device ID', 'Bearer token', 'MQTT password'], $rows);
     }
 
     /**

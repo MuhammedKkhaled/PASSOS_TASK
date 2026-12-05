@@ -20,7 +20,7 @@ This is a multi-tenant **cold-chain telemetry platform** built on Laravel 12 and
 - **Tests:** Pest (v4.7, not the plan's v3), not PHPUnit.
 - **PHP:** 8.5 in Docker (the plan said 8.3), the same version as the host and `composer.lock`.
 - **Nginx:** runs in its own `nginx` container, in front of the `app` (php-fpm) container.
-- **MQTT subscriber:** `mqtt-subscriber` is behind the compose profile `mqtt` until `mqtt:subscribe` exists (Phase 4). Remove the profile then.
+- **MQTT device credentials:** username = device ID, password = HMAC of the device ID with `APP_KEY` (`MqttDeviceCredentials`), so rotating `APP_KEY` rotates every device password. This is a dev shortcut, documented as a limitation.
 - **Dependencies:** every package in plan §2 is approved and installed.
 
 ### Progress
@@ -33,8 +33,9 @@ This is a multi-tenant **cold-chain telemetry platform** built on Laravel 12 and
   - `make test` passes
 - **Phase 1:** complete. Enums (with the `EnumValues` trait) are in `app/Enums`, `ApiResponse` and `ApiExceptionRenderer` are in `app/Support/Http`, `ApiController` is in `app/Http/Controllers/Api`, and `RepositoryServiceProvider` is registered with no bindings yet.
 - **Phase 2:** complete. `Company` (extends stancl `Tenant`), `Device`, `User`, `Reading` and `Alert` models with factories; `DemoTenantSeeder` (replaces `UserDatabaseSeeder`) prints rotated tokens. MQTT device credentials are deferred to Phase 4.
-- **Phase 3:** implemented, awaiting review (not committed). `ReadingValidator` and `ReadingIngestionService` (`app/Services`), `ReadingRepository` (raw `ON CONFLICT DO NOTHING RETURNING`, rows sorted by `reading_id`, 500 per chunk), DTOs in `app/Support/Data`, and `EvaluateDeviceAlertsJob` (queue `alerts`, empty `handle()` until Phase 6). Updating device state in Redis waits for Phase 8. Reading and alert timestamps use `precision: 6`, because `timestampTz()` defaults to 0 and `(recorded_at, reading_id)` ordering needs sub-second precision.
-- **Next:** Phase 4 (MQTT ingestion).
+- **Phase 3:** complete. `ReadingValidator` and `ReadingIngestionService` (`app/Services`), `ReadingRepository` (raw `ON CONFLICT DO NOTHING RETURNING`, rows sorted by `reading_id`, 500 per chunk), DTOs in `app/Support/Data`, and `EvaluateDeviceAlertsJob` (queue `alerts`, empty `handle()` until Phase 6). Updating device state in Redis waits for Phase 8. Reading and alert timestamps use `precision: 6`, because `timestampTz()` defaults to 0 and `(recorded_at, reading_id)` ordering needs sub-second precision.
+- **Phase 4:** implemented, awaiting review (not committed). `mqtt:subscribe` → `MqttMessageHandler` → `ProcessMqttReadingJob` (queue `readings`) → `ReadingIngestionService` inside the device's tenant; `mqtt:publish-sample`; `mqtt:sync-credentials`; `DeviceRepository`. Verified by hand against the real broker: readings arrive, duplicates (in-run and resent) add nothing, malformed JSON is logged and dropped, wrong passwords and foreign topics are refused, SIGTERM stops in under a second, and messages published while the subscriber is down arrive after it restarts.
+- **Next:** Phase 5 (HTTP backfill endpoint).
 
 ## Commands
 
@@ -47,7 +48,7 @@ make test ARGS="--filter=name"            # a single test
 make test ARGS="tests/Feature/FooTest.php" # a single file
 make shell                    # bash in the app container; run artisan from there
 make logs | make fresh | make down
-make publish-sample ARGS="--count=5"      # sample MQTT readings (Phase 4+)
+make publish-sample ARGS="--count=3 --above --duplicate --shuffle"  # sample MQTT readings as a device (--device=<id>, --interval=<s>)
 vendor/bin/pint --dirty --format agent    # format changed PHP files (fine on the host)
 ```
 
@@ -64,10 +65,10 @@ vendor/bin/pint --dirty --format agent    # format changed PHP files (fine on th
 | `nginx` | serves `public/`, forwards PHP to `app:9000` |
 | `horizon` | `php artisan horizon`, with one supervisor per queue: `readings`, `alerts`, `notifications`, `default` |
 | `scheduler` | `schedule:work` (`horizon:snapshot` every 5 min; `telescope:prune --hours=48` daily, local only) |
-| `mqtt-subscriber` | `mqtt:subscribe` (Phase 4) |
+| `mqtt-subscriber` | `mqtt:subscribe`: QoS 1, persistent session (fixed client ID, `clean_session=false`), queues each message on `readings` |
 | `postgres` / `redis` / `mosquitto` | Postgres 16, Redis 7 (AOF on), Mosquitto 2 (`allow_anonymous false`, ACL in `docker/mosquitto/config/acl`) |
 
-Mosquitto's password file, `/mosquitto/data/passwd`, is generated at container start by `docker/mosquitto/init.sh`. It holds the ingestor user from `MQTT_AUTH_*`. Device credentials are added in Phase 4. The broker container runs as `user: 1883:1883` (mosquitto) on purpose. Mosquitto 2.1 checks the password file's owner while still running as root, then opens the file only after dropping to the mosquitto user. Running the whole container as mosquitto means the file has the expected owner, with no warnings. Do not switch it back to root. In the ACL, the MQTT username is the device ID (`pattern write devices/%u/readings`).
+Mosquitto's password file, `/mosquitto/data/passwd`, is built by `docker/mosquitto/init.sh` from the ingestor user (`MQTT_AUTH_*`) plus `storage/app/mosquitto/devices.passwd`, which `php artisan mqtt:sync-credentials` writes (`make up` and `make fresh` run it) and which is bind-mounted into the broker. A background loop in `init.sh` rebuilds the file and sends SIGHUP to the broker within 5 seconds of a change to the device file. Device entries use Mosquitto's `$7$` PBKDF2-SHA512 format. The broker container runs as `user: 1883:1883` (mosquitto) on purpose. Mosquitto 2.1 checks the password file's owner while still running as root, then opens the file only after dropping to the mosquitto user. Running the whole container as mosquitto means the file has the expected owner, with no warnings. Do not switch it back to root. In the ACL, the MQTT username is the device ID (`pattern write devices/%u/readings`).
 
 ## Wiring that is easy to break
 
@@ -78,6 +79,8 @@ Mosquitto's password file, `/mosquitto/data/passwd`, is generated at container s
 - **UUID keys:** users and devices both have UUID keys because they share `personal_access_tokens.tokenable_id` (`uuidMorphs`). `tenants.id` is a native `uuid` too (filled by stancl's `UUIDGenerator`), so every `tenant_id` is a `foreignUuid`. Readable tenant slugs are not supported.
 - **Company columns:** `Company::getCustomColumns()` must list every real `tenants` column (including timestamps), otherwise stancl writes the attribute into the `data` JSON.
 - **Seeding needs model events:** do not add `WithoutModelEvents` to seeders. stancl generates tenant IDs and fills `tenant_id` through model events.
+- **MQTT messages go through `registerMessageReceivedEventHandler`, not a subscribe callback.** php-mqtt registers subscribe callbacks only when the SUBACK arrives, but on reconnect the broker sends the persistent session's queued messages before that, so they would be acknowledged and dropped. Keep `subscribe($topic, null, …)`. The client also swallows handler exceptions, so `MqttSubscribeCommand::queueMessage()` logs them.
+- **Lazy loading is blocked only in `local`** (`AppServiceProvider`), and Laravel only blocks it for models fetched together with others, so tests won't catch it. Eager-load relations that console commands and workers need.
 - **Horizon `tries`:** each supervisor has `tries` set, but job classes that define `$tries` or `backoff`, such as `DeliverAlertJob`, take precedence.
 
 ## Target architecture (from the plan)
