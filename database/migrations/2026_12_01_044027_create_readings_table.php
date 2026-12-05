@@ -16,14 +16,14 @@ return new class extends Migration
             $table->foreignUuid('tenant_id')->constrained('tenants')->cascadeOnUpdate()->cascadeOnDelete();
             $table->foreignUuid('device_id')->constrained()->cascadeOnDelete();
             $table->uuid('reading_id')->unique();
-            $table->timestampTz('recorded_at');
-            $table->timestampTz('received_at');
+            $table->timestampTz('recorded_at', precision: 6);
+            $table->timestampTz('received_at', precision: 6);
             $table->decimal('temperature', 5, 2);
             $table->decimal('lat', 9, 6)->nullable();
             $table->decimal('lng', 9, 6)->nullable();
             $table->smallInteger('battery')->nullable();
             $table->string('source', 32);
-            $table->timestampTz('created_at')->useCurrent();
+            $table->timestampTz('created_at', precision: 6)->useCurrent();
 
             $table->index(['device_id', 'recorded_at', 'reading_id']);
         });

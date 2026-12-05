@@ -32,8 +32,9 @@ This is a multi-tenant **cold-chain telemetry platform** built on Laravel 12 and
   - the broker refuses anonymous clients and wrong passwords
   - `make test` passes
 - **Phase 1:** complete. Enums (with the `EnumValues` trait) are in `app/Enums`, `ApiResponse` and `ApiExceptionRenderer` are in `app/Support/Http`, `ApiController` is in `app/Http/Controllers/Api`, and `RepositoryServiceProvider` is registered with no bindings yet.
-- **Phase 2:** implemented, awaiting review (not committed). `Company` (extends stancl `Tenant`), `Device`, `User`, `Reading` and `Alert` models with factories; `DemoTenantSeeder` (replaces `UserDatabaseSeeder`) prints rotated tokens. MQTT device credentials are deferred to Phase 4.
-- **Next:** Phase 3 (shared ingestion pipeline and idempotency).
+- **Phase 2:** complete. `Company` (extends stancl `Tenant`), `Device`, `User`, `Reading` and `Alert` models with factories; `DemoTenantSeeder` (replaces `UserDatabaseSeeder`) prints rotated tokens. MQTT device credentials are deferred to Phase 4.
+- **Phase 3:** implemented, awaiting review (not committed). `ReadingValidator` and `ReadingIngestionService` (`app/Services`), `ReadingRepository` (raw `ON CONFLICT DO NOTHING RETURNING`, rows sorted by `reading_id`, 500 per chunk), DTOs in `app/Support/Data`, and `EvaluateDeviceAlertsJob` (queue `alerts`, empty `handle()` until Phase 6). Updating device state in Redis waits for Phase 8. Reading and alert timestamps use `precision: 6`, because `timestampTz()` defaults to 0 and `(recorded_at, reading_id)` ordering needs sub-second precision.
+- **Next:** Phase 4 (MQTT ingestion).
 
 ## Commands
 

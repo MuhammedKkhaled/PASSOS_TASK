@@ -2,6 +2,8 @@
 
 namespace App\Providers;
 
+use App\Repositories\Contracts\ReadingRepositoryInterface;
+use App\Repositories\Eloquent\ReadingRepository;
 use Illuminate\Support\ServiceProvider;
 
 /**
@@ -13,5 +15,7 @@ class RepositoryServiceProvider extends ServiceProvider
     /**
      * @var array<class-string, class-string>
      */
-    public array $bindings = [];
+    public array $bindings = [
+        ReadingRepositoryInterface::class => ReadingRepository::class,
+    ];
 }

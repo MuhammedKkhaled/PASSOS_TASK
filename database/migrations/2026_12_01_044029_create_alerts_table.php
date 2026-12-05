@@ -20,15 +20,15 @@ return new class extends Migration
             $table->decimal('threshold', 5, 2)->nullable();
             $table->uuid('trigger_reading_id')->nullable();
             $table->string('dedupe_key');
-            $table->timestampTz('episode_started_at')->nullable();
-            $table->timestampTz('episode_ended_at')->nullable();
-            $table->timestampTz('triggered_at');
+            $table->timestampTz('episode_started_at', precision: 6)->nullable();
+            $table->timestampTz('episode_ended_at', precision: 6)->nullable();
+            $table->timestampTz('triggered_at', precision: 6);
             $table->decimal('peak_temperature', 5, 2)->nullable();
             $table->smallInteger('delivery_attempts')->default(0);
             $table->text('last_error')->nullable();
-            $table->timestampTz('delivered_at')->nullable();
-            $table->timestampTz('failed_at')->nullable();
-            $table->timestampsTz();
+            $table->timestampTz('delivered_at', precision: 6)->nullable();
+            $table->timestampTz('failed_at', precision: 6)->nullable();
+            $table->timestampsTz(precision: 6);
 
             $table->unique(['device_id', 'type', 'dedupe_key']);
             $table->index(['device_id', 'id']);
