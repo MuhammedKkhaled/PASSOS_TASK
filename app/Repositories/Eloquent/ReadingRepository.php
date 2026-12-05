@@ -7,7 +7,10 @@ use App\Models\Device;
 use App\Models\Reading;
 use App\Repositories\Contracts\ReadingRepositoryInterface;
 use App\Support\Data\ReadingData;
+use App\Support\Data\TemperatureRun;
 use Carbon\CarbonInterface;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 
 class ReadingRepository implements ReadingRepositoryInterface
 {
@@ -89,5 +92,106 @@ class ReadingRepository implements ReadingRepositoryInterface
         }
 
         return $inserted;
+    }
+
+    /**
+     * @param  list<string>  $readingIds
+     * @return Collection<int, Reading>
+     */
+    public function findAboveThreshold(Device $device, array $readingIds, string $threshold): Collection
+    {
+        return $this->forDevice($device)
+            ->whereIn('reading_id', $readingIds)
+            ->where('temperature', '>', $threshold)
+            ->orderBy('recorded_at')
+            ->orderBy('reading_id')
+            ->get();
+    }
+
+    /**
+     * Finds the nearest at-or-below-threshold reading on each side of
+     * `$reading`; everything strictly between them is the run. Each lookup
+     * walks the (device_id, recorded_at, reading_id) index.
+     */
+    public function findRun(Device $device, Reading $reading, string $threshold): TemperatureRun
+    {
+        $previousBelow = $this->forDevice($device)
+            ->where('temperature', '<=', $threshold)
+            ->whereRaw('(recorded_at, reading_id) < (?, ?)', $this->keyOf($reading))
+            ->orderByDesc('recorded_at')
+            ->orderByDesc('reading_id')
+            ->first();
+
+        $nextBelow = $this->forDevice($device)
+            ->where('temperature', '<=', $threshold)
+            ->whereRaw('(recorded_at, reading_id) > (?, ?)', $this->keyOf($reading))
+            ->orderBy('recorded_at')
+            ->orderBy('reading_id')
+            ->first();
+
+        $bounds = new TemperatureRun($previousBelow, $nextBelow, $reading, $reading, 1, (string) $reading->temperature);
+
+        /** @var object{length: int, peak: string} $stats */
+        $stats = $this->withinRun($device, $bounds)
+            ->toBase()
+            ->selectRaw('count(*) as length, max(temperature) as peak')
+            ->first();
+
+        return new TemperatureRun(
+            previousBelow: $previousBelow,
+            nextBelow: $nextBelow,
+            first: $this->findRunReadingAt($device, $bounds, 0) ?? $reading,
+            last: $this->withinRun($device, $bounds)->orderByDesc('recorded_at')->orderByDesc('reading_id')->first() ?? $reading,
+            length: (int) $stats->length,
+            peakTemperature: number_format((float) $stats->peak, 2, '.', ''),
+        );
+    }
+
+    public function findRunReadingAt(Device $device, TemperatureRun $run, int $position): ?Reading
+    {
+        return $this->withinRun($device, $run)
+            ->orderBy('recorded_at')
+            ->orderBy('reading_id')
+            ->offset($position)
+            ->first();
+    }
+
+    public function findFirstRunReadingFrom(Device $device, TemperatureRun $run, Reading $from, CarbonInterface $notBefore): ?Reading
+    {
+        return $this->withinRun($device, $run)
+            ->whereRaw('(recorded_at, reading_id) >= (?, ?)', $this->keyOf($from))
+            ->where('recorded_at', '>=', $notBefore->format((new Reading)->getDateFormat()))
+            ->orderBy('recorded_at')
+            ->orderBy('reading_id')
+            ->first();
+    }
+
+    /**
+     * @return Builder<Reading>
+     */
+    private function forDevice(Device $device): Builder
+    {
+        return Reading::query()->where('device_id', $device->id);
+    }
+
+    /**
+     * @return Builder<Reading>
+     */
+    private function withinRun(Device $device, TemperatureRun $run): Builder
+    {
+        return $this->forDevice($device)
+            ->when($run->previousBelow, fn (Builder $query, Reading $below) => $query->whereRaw('(recorded_at, reading_id) > (?, ?)', $this->keyOf($below)))
+            ->when($run->nextBelow, fn (Builder $query, Reading $below) => $query->whereRaw('(recorded_at, reading_id) < (?, ?)', $this->keyOf($below)));
+    }
+
+    /**
+     * The reading's sort key as bindings, keeping microseconds and the UTC
+     * offset (Laravel's default date binding format drops both).
+     *
+     * @return array{0: string, 1: string}
+     */
+    private function keyOf(Reading $reading): array
+    {
+        return [$reading->recorded_at->format($reading->getDateFormat()), $reading->reading_id];
     }
 }

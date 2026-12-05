@@ -18,6 +18,12 @@ interface DeviceRepositoryInterface
     public function findAcrossTenants(string $id): ?Device;
 
     /**
+     * Find a device in any tenant and lock its row until the transaction
+     * ends, with its tenant loaded. Serializes alert evaluation per device.
+     */
+    public function lockForAlertEvaluation(string $id): ?Device;
+
+    /**
      * Every active device in every tenant, ordered by serial.
      *
      * @return Collection<int, Device>

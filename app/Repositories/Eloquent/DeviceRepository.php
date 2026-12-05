@@ -15,6 +15,21 @@ class DeviceRepository implements DeviceRepositoryInterface
     }
 
     /**
+     * `FOR NO KEY UPDATE` conflicts with itself, so evaluations of one
+     * device run one at a time, but not with the `FOR KEY SHARE` lock that
+     * inserting a reading takes on the device through its foreign key, so
+     * ingestion is never blocked by an evaluation.
+     */
+    public function lockForAlertEvaluation(string $id): ?Device
+    {
+        return Device::query()
+            ->withoutGlobalScope(TenantScope::class)
+            ->with('tenant')
+            ->lock('for no key update')
+            ->find($id);
+    }
+
+    /**
      * @return Collection<int, Device>
      */
     public function activeAcrossTenants(): Collection

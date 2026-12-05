@@ -19,8 +19,8 @@ function expectDropped(string $reason): void
 {
     Queue::assertNothingPushed();
     Log::shouldHaveReceived('warning')
-        ->once()
-        ->withArgs(fn (string $message, array $context): bool => $message === 'MQTT message dropped' && $context['reason'] === $reason);
+        ->withArgs(fn (string $message, array $context): bool => $message === 'MQTT message dropped' && $context['reason'] === $reason)
+        ->once();
 }
 
 it('queues a reading for ingestion on the readings queue', function (): void {

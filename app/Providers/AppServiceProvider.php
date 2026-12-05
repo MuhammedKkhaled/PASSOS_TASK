@@ -2,7 +2,9 @@
 
 namespace App\Providers;
 
+use App\Contracts\Notifiers\AlertNotifier;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
@@ -10,6 +12,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
+use InvalidArgumentException;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -18,6 +21,17 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
+        $this->app->bind(AlertNotifier::class, function (Application $app): AlertNotifier {
+            $driver = (string) config('alerts.notifier');
+            $class = config("alerts.notifiers.{$driver}");
+
+            if (! is_string($class)) {
+                throw new InvalidArgumentException("Unknown alert notifier [{$driver}].");
+            }
+
+            return $app->make($class, ['failures' => (int) config('alerts.fake_failures')]);
+        });
+
         if ($this->app->environment('local') && class_exists(\Laravel\Telescope\TelescopeServiceProvider::class)) {
             $this->app->register(\Laravel\Telescope\TelescopeServiceProvider::class);
             $this->app->register(TelescopeServiceProvider::class);

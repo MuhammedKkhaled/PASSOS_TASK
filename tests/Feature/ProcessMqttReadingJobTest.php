@@ -32,8 +32,8 @@ function expectRejected(string $reason): void
 {
     expect(Reading::count())->toBe(0);
     Log::shouldHaveReceived('warning')
-        ->once()
-        ->withArgs(fn (string $message, array $context): bool => $message === 'MQTT reading rejected' && $context['reason'] === $reason);
+        ->withArgs(fn (string $message, array $context): bool => $message === 'MQTT reading rejected' && $context['reason'] === $reason)
+        ->once();
 }
 
 it('stores the reading as an MQTT reading in the device tenant', function (): void {
