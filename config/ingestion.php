@@ -27,4 +27,18 @@ return [
         'reconnect_max_delay_seconds' => (int) env('MQTT_RECONNECT_MAX_DELAY', 30),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | HTTP Batch Ingestion
+    |--------------------------------------------------------------------------
+    |
+    | POST /api/v1/readings/batch is rate limited per device (the
+    | `readings-batch` limiter in AppServiceProvider).
+    |
+    */
+
+    'http' => [
+        'batch_requests_per_minute' => (int) env('READINGS_BATCH_REQUESTS_PER_MINUTE', 60),
+    ],
+
 ];

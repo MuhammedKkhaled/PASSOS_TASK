@@ -2,10 +2,13 @@
 
 namespace App\Providers;
 
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Connection;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Events\QueryExecuted;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
 class AppServiceProvider extends ServiceProvider
@@ -34,8 +37,21 @@ class AppServiceProvider extends ServiceProvider
             ]);
         });
 
-        if($this->app->environment('local')) {
+        if ($this->app->environment('local')) {
             Model::preventLazyLoading();
         }
+
+        $this->configureRateLimiting();
+    }
+
+    /**
+     * Batch uploads are limited per device, so one device replaying a large
+     * backlog cannot starve the others.
+     */
+    private function configureRateLimiting(): void
+    {
+        RateLimiter::for('readings-batch', fn (Request $request): Limit => Limit::perMinute(
+            (int) config('ingestion.http.batch_requests_per_minute'),
+        )->by('device:'.($request->user()?->getAuthIdentifier() ?? $request->ip())));
     }
 }
