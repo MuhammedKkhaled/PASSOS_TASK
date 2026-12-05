@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /*
@@ -7,9 +8,9 @@ use Tests\TestCase;
 | Test Case
 |--------------------------------------------------------------------------
 |
-| Feature tests run on the Laravel application test case. Database-backed
-| tests should add `->use(RefreshDatabase::class)` here once models exist.
+| Feature tests run on the Laravel application test case against the real
+| Postgres test database, refreshed per test.
 |
 */
 
-pest()->extend(TestCase::class)->in('Feature');
+pest()->extend(TestCase::class)->use(RefreshDatabase::class)->in('Feature');

@@ -14,7 +14,9 @@ class CreateTenantsTable extends Migration
     public function up(): void
     {
         Schema::create('tenants', function (Blueprint $table) {
-            $table->string('id')->primary();
+            $table->uuid('id')->primary();
+            $table->string('name');
+            $table->decimal('alert_threshold', 5, 2)->default(8.00);
             $table->timestamps();
             $table->json('data')->nullable();
         });

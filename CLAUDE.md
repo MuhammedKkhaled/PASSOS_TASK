@@ -32,7 +32,8 @@ This is a multi-tenant **cold-chain telemetry platform** built on Laravel 12 and
   - the broker refuses anonymous clients and wrong passwords
   - `make test` passes
 - **Phase 1:** complete. Enums (with the `EnumValues` trait) are in `app/Enums`, `ApiResponse` and `ApiExceptionRenderer` are in `app/Support/Http`, `ApiController` is in `app/Http/Controllers/Api`, and `RepositoryServiceProvider` is registered with no bindings yet.
-- **Next:** Phase 2 (tenancy, auth, data model).
+- **Phase 2:** implemented, awaiting review (not committed). `Company` (extends stancl `Tenant`), `Device`, `User`, `Reading` and `Alert` models with factories; `DemoTenantSeeder` (replaces `UserDatabaseSeeder`) prints rotated tokens. MQTT device credentials are deferred to Phase 4.
+- **Next:** Phase 3 (shared ingestion pipeline and idempotency).
 
 ## Commands
 
@@ -72,6 +73,10 @@ Mosquitto's password file, `/mosquitto/data/passwd`, is generated at container s
 - **Telescope is local-only.** `laravel/telescope` is in composer `dont-discover`, and `AppServiceProvider::register()` registers it only when the environment is `local`. Do not add `TelescopeServiceProvider` to `bootstrap/providers.php`.
 - **Dashboard access outside local:** both dashboards are gated on `config('monitoring.dashboard_emails')`, which comes from `MONITORING_DASHBOARD_EMAILS`.
 - **Tenancy is single-database.** `config/tenancy.php` enables only `QueueTenancyBootstrapper`. `TenancyServiceProvider` has no create or delete database pipelines and no domain routes, and the `domains` table and `routes/tenant.php` were removed. Tenancy is initialized from the authenticated token (Phase 2 middleware `InitializeTenancyFromToken`), never from the domain. Do not prefix the queue's Redis connection.
+- **Tenancy middleware order:** `bootstrap/app.php` appends `InitializeTenancyFromToken` (alias `tenant.token`) to the priority list right after `AuthenticatesRequests`, so it runs before `SubstituteBindings` and a foreign `{device}` is a 404. Its `terminate()` ends tenancy so the next request's token lookup is unscoped. Protected routes use `auth:sanctum` + `tenant.token` (+ `abilities:` from `TokenAbility`).
+- **UUID keys:** users and devices both have UUID keys because they share `personal_access_tokens.tokenable_id` (`uuidMorphs`). `tenants.id` is a native `uuid` too (filled by stancl's `UUIDGenerator`), so every `tenant_id` is a `foreignUuid`. Readable tenant slugs are not supported.
+- **Company columns:** `Company::getCustomColumns()` must list every real `tenants` column (including timestamps), otherwise stancl writes the attribute into the `data` JSON.
+- **Seeding needs model events:** do not add `WithoutModelEvents` to seeders. stancl generates tenant IDs and fills `tenant_id` through model events.
 - **Horizon `tries`:** each supervisor has `tries` set, but job classes that define `$tries` or `backoff`, such as `DeliverAlertJob`, take precedence.
 
 ## Target architecture (from the plan)
