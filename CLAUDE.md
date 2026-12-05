@@ -31,7 +31,8 @@ This is a multi-tenant **cold-chain telemetry platform** built on Laravel 12 and
   - `/up`, `/horizon` and `/telescope` return 200
   - the broker refuses anonymous clients and wrong passwords
   - `make test` passes
-- **Next:** Phase 1 (enums, `ApiController`, `ApiResponse`, exception rendering).
+- **Phase 1:** complete. Enums (with the `EnumValues` trait) are in `app/Enums`, `ApiResponse` and `ApiExceptionRenderer` are in `app/Support/Http`, `ApiController` is in `app/Http/Controllers/Api`, and `RepositoryServiceProvider` is registered with no bindings yet.
+- **Next:** Phase 2 (tenancy, auth, data model).
 
 ## Commands
 
