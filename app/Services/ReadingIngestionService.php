@@ -5,13 +5,16 @@ namespace App\Services;
 use App\Enums\ReadingSource;
 use App\Jobs\EvaluateDeviceAlertsJob;
 use App\Models\Device;
+use App\Repositories\Contracts\DeviceStateRepositoryInterface;
 use App\Repositories\Contracts\ReadingRepositoryInterface;
 use App\Support\Data\IngestItemResult;
 use App\Support\Data\IngestResult;
 use App\Support\Data\ReadingData;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\MessageBag;
+use Throwable;
 
 /**
  * The one ingestion path for readings, shared by MQTT and HTTP.
@@ -27,6 +30,7 @@ class ReadingIngestionService
     public function __construct(
         private readonly ReadingValidator $validator,
         private readonly ReadingRepositoryInterface $readings,
+        private readonly DeviceStateRepositoryInterface $deviceStates,
     ) {}
 
     /**
@@ -61,6 +65,11 @@ class ReadingIngestionService
 
         $insertedIds = $candidates === [] ? [] : $this->store($device, $candidates, $source, $receivedAt);
         $inserted = array_flip($insertedIds);
+
+        $this->updateDeviceState(
+            array_values(array_filter(array_column($candidates, 'reading'), fn (ReadingData $reading): bool => isset($inserted[$reading->readingId]))),
+            $receivedAt,
+        );
 
         foreach ($candidates as $readingId => $candidate) {
             $results[$candidate['index']] = isset($inserted[$readingId])
@@ -98,6 +107,37 @@ class ReadingIngestionService
             }
 
             return $insertedIds;
+        });
+    }
+
+    /**
+     * Record the newest inserted reading in the live device state, once the
+     * readings are committed. Duplicates are skipped: a broker redelivery
+     * does not prove the device is online. The state is a cache (the
+     * database stays the source of truth), so a Redis failure is logged
+     * instead of failing an ingestion that is already stored.
+     *
+     * @param  list<ReadingData>  $inserted
+     */
+    private function updateDeviceState(array $inserted, CarbonImmutable $receivedAt): void
+    {
+        if ($inserted === []) {
+            return;
+        }
+
+        usort($inserted, fn (ReadingData $a, ReadingData $b): int => [$b->recordedAt, $b->readingId] <=> [$a->recordedAt, $a->readingId]);
+        $newest = $inserted[0];
+
+        DB::afterCommit(function () use ($newest, $receivedAt): void {
+            try {
+                $this->deviceStates->recordReading($newest, $receivedAt);
+            } catch (Throwable $exception) {
+                Log::warning('Device state update failed', [
+                    'device_id' => $newest->deviceId,
+                    'reading_id' => $newest->readingId,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
         });
     }
 

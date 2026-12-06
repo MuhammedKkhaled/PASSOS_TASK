@@ -8,6 +8,7 @@ use App\Models\Reading;
 use App\Repositories\Contracts\ReadingRepositoryInterface;
 use App\Support\Data\ReadingData;
 use App\Support\Data\TemperatureRun;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -92,6 +93,16 @@ class ReadingRepository implements ReadingRepositoryInterface
         }
 
         return $inserted;
+    }
+
+    public function findLatest(Device $device): ?Reading
+    {
+        return $this->forDevice($device)->orderByDesc('recorded_at')->orderByDesc('reading_id')->first();
+    }
+
+    public function lastReceivedAt(Device $device): ?CarbonImmutable
+    {
+        return $this->forDevice($device)->orderByDesc('received_at')->first()?->received_at;
     }
 
     /**

@@ -7,6 +7,7 @@ use App\Models\Device;
 use App\Models\Reading;
 use App\Support\Data\ReadingData;
 use App\Support\Data\TemperatureRun;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Collection;
 
@@ -20,6 +21,16 @@ interface ReadingRepositoryInterface
      * @return list<string> the reading_ids that this call actually inserted
      */
     public function insertIgnoringDuplicates(Device $device, array $readings, ReadingSource $source, CarbonInterface $receivedAt): array;
+
+    /**
+     * The device's newest reading by (recorded_at, reading_id).
+     */
+    public function findLatest(Device $device): ?Reading;
+
+    /**
+     * When the server last received a reading from the device.
+     */
+    public function lastReceivedAt(Device $device): ?CarbonImmutable;
 
     /**
      * The given readings of the device whose temperature is above the

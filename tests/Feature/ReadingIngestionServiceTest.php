@@ -6,10 +6,12 @@ use App\Jobs\EvaluateDeviceAlertsJob;
 use App\Models\Company;
 use App\Models\Device;
 use App\Models\Reading;
+use App\Repositories\Contracts\DeviceStateRepositoryInterface;
 use App\Services\ReadingIngestionService;
 use App\Support\Data\IngestItemResult;
 use App\Support\Data\IngestResult;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Queue;
 
 beforeEach(function (): void {
@@ -174,4 +176,39 @@ it('inserts batches larger than one insert chunk', function (): void {
     expect($result->count(IngestStatus::Accepted))->toBe(501)
         ->and(Reading::count())->toBe(501);
     Queue::assertPushed(EvaluateDeviceAlertsJob::class, fn (EvaluateDeviceAlertsJob $job): bool => count($job->readingIds) === 501);
+});
+
+it('records the newest inserted reading in the live device state', function (): void {
+    $this->travelTo(CarbonImmutable::parse('2026-12-05T12:00:00Z'));
+    $newest = readingPayload($this->device->id, ['recorded_at' => '2026-12-05T11:59:00Z']);
+
+    $this->service->ingest($this->device, [readingPayload($this->device->id, ['recorded_at' => '2026-12-05T11:58:00Z']), $newest], ReadingSource::Mqtt);
+
+    $state = app(DeviceStateRepositoryInterface::class)->find($this->device->id);
+    expect($state->lastReadingId)->toBe($newest['reading_id'])
+        ->and($state->lastSeenAt->toJSON())->toBe('2026-12-05T12:00:00.000000Z');
+});
+
+it('does not touch the device state for duplicates only', function (): void {
+    $payload = readingPayload($this->device->id, ['recorded_at' => '2026-12-05T09:59:00Z']);
+    $this->service->ingest($this->device, [$payload], ReadingSource::Mqtt, CarbonImmutable::parse('2026-12-05T10:00:00Z'));
+
+    $this->service->ingest($this->device, [$payload], ReadingSource::Mqtt, CarbonImmutable::parse('2026-12-05T10:30:00Z'));
+
+    expect(app(DeviceStateRepositoryInterface::class)->find($this->device->id)->lastSeenAt->toJSON())->toBe('2026-12-05T10:00:00.000000Z');
+});
+
+it('still stores readings when the device state cannot be updated', function (): void {
+    Log::spy();
+    $states = Mockery::mock(DeviceStateRepositoryInterface::class);
+    $states->shouldReceive('recordReading')->andThrow(new RuntimeException('Redis is down'));
+    app()->instance(DeviceStateRepositoryInterface::class, $states);
+
+    $result = app(ReadingIngestionService::class)->ingest($this->device, [readingPayload($this->device->id)], ReadingSource::Mqtt);
+
+    expect(statuses($result))->toBe(['accepted'])
+        ->and(Reading::count())->toBe(1);
+    Log::shouldHaveReceived('warning')
+        ->withArgs(fn (string $message, array $context): bool => $message === 'Device state update failed' && $context['error'] === 'Redis is down')
+        ->once();
 });

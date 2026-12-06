@@ -2,6 +2,7 @@
 
 namespace App\Support\Data;
 
+use App\Models\Reading;
 use Carbon\CarbonImmutable;
 
 /**
@@ -19,4 +20,17 @@ final readonly class ReadingData
         public ?float $lng,
         public ?int $battery,
     ) {}
+
+    public static function fromModel(Reading $reading): self
+    {
+        return new self(
+            deviceId: $reading->device_id,
+            readingId: $reading->reading_id,
+            recordedAt: $reading->recorded_at->utc(),
+            temperature: (float) $reading->temperature,
+            lat: $reading->lat === null ? null : (float) $reading->lat,
+            lng: $reading->lng === null ? null : (float) $reading->lng,
+            battery: $reading->battery,
+        );
+    }
 }
