@@ -9,6 +9,8 @@ use App\Models\Device;
 use App\Repositories\Contracts\AlertRepositoryInterface;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use Illuminate\Contracts\Pagination\CursorPaginator;
+use Illuminate\Database\Eloquent\Builder;
 use Stancl\Tenancy\Database\TenantScope;
 
 class AlertRepository implements AlertRepositoryInterface
@@ -51,6 +53,19 @@ class AlertRepository implements AlertRepositoryInterface
         $alert->save();
 
         return $alert;
+    }
+
+    /**
+     * @return CursorPaginator<int, Alert>
+     */
+    public function cursorForDevice(Device $device, int $perPage, ?AlertStatus $status = null, ?AlertType $type = null): CursorPaginator
+    {
+        return Alert::query()
+            ->where('device_id', $device->id)
+            ->when($status, fn (Builder $query, AlertStatus $status) => $query->where('status', $status))
+            ->when($type, fn (Builder $query, AlertType $type) => $query->where('type', $type))
+            ->orderByDesc('id')
+            ->cursorPaginate($perPage);
     }
 
     /**
