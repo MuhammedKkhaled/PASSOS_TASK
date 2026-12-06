@@ -1,7 +1,7 @@
 COMPOSE := HOST_UID=$(shell id -u) HOST_GID=$(shell id -g) docker compose
 ARTISAN := $(COMPOSE) exec app php artisan
 
-.PHONY: up down build restart logs shell migrate fresh test publish-sample
+.PHONY: up down build restart logs shell migrate fresh test analyse publish-sample
 
 ## Build images, start every service, install dependencies, migrate and seed, then write the broker's device credentials.
 up:
@@ -39,6 +39,10 @@ fresh:
 test:
 	$(ARTISAN) config:clear --ansi
 	$(ARTISAN) test $(ARGS)
+
+## Static analysis (Larastan, level 6, see phpstan.neon).
+analyse:
+	$(COMPOSE) exec app vendor/bin/phpstan analyse --memory-limit=1G
 
 ## Publish sample MQTT readings as a device, e.g. ARGS="--count=3 --above --duplicate".
 publish-sample:

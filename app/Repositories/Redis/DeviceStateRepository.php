@@ -7,7 +7,7 @@ use App\Support\Data\DeviceState;
 use App\Support\Data\ReadingData;
 use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
-use Illuminate\Redis\Connections\Connection;
+use Illuminate\Redis\Connections\PhpRedisConnection;
 use Illuminate\Support\Facades\Redis;
 
 /**
@@ -144,7 +144,11 @@ class DeviceStateRepository implements DeviceStateRepositoryInterface
         $this->redis()->zrem(self::LAST_SEEN_KEY, $deviceId);
     }
 
-    private function redis(): Connection
+    /**
+     * The scripts rely on phpredis behaviour (the connection prefix is added
+     * to EVAL keys); the return type makes any other client fail loudly.
+     */
+    private function redis(): PhpRedisConnection
     {
         return Redis::connection('device_state');
     }

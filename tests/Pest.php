@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Redis;
 use Tests\TestCase;
@@ -10,24 +11,26 @@ use Tests\TestCase;
 |--------------------------------------------------------------------------
 |
 | Feature tests run on the Laravel application test case against the real
-| Postgres test database, refreshed per test, and a Redis device-state
-| database that is emptied before each test.
+| Postgres test database, refreshed per test (each test runs in a
+| transaction that is rolled back).
+|
+| Concurrency tests start real child processes, which cannot see an open
+| transaction, so they commit their data and truncate the tables before
+| each test instead.
+|
+| Both empty the Redis device-state database before each test.
 |
 */
 
 pest()->extend(TestCase::class)
     ->use(RefreshDatabase::class)
-    ->beforeEach(function (): void {
-        $connection = Redis::connection('device_state');
-
-        // Refuse to wipe anything but the dedicated test database (phpunit.xml sets it to 15).
-        if (! app()->environment('testing') || (string) config('database.redis.device_state.database') !== '15') {
-            throw new RuntimeException('Device state tests must run on Redis database 15.');
-        }
-
-        $connection->flushdb();
-    })
+    ->beforeEach(fn () => resetDeviceStateRedis())
     ->in('Feature');
+
+pest()->extend(TestCase::class)
+    ->use(DatabaseTruncation::class)
+    ->beforeEach(fn () => resetDeviceStateRedis())
+    ->in('Concurrency');
 
 /*
 |--------------------------------------------------------------------------
@@ -54,4 +57,17 @@ function readingPayload(string $deviceId, array $overrides = []): array
         'battery' => 87,
         ...$overrides,
     ];
+}
+
+/**
+ * Empty the Redis device-state database, refusing to touch anything but
+ * the dedicated test database (phpunit.xml sets it to 15).
+ */
+function resetDeviceStateRedis(): void
+{
+    if (! app()->environment('testing') || (string) config('database.redis.device_state.database') !== '15') {
+        throw new RuntimeException('Device state tests must run on Redis database 15.');
+    }
+
+    Redis::connection('device_state')->flushdb();
 }

@@ -7,9 +7,9 @@ use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 use Laravel\Telescope\Telescope;
+use PhpMqtt\Client\ConnectionManager;
 use PhpMqtt\Client\Contracts\MqttClient as MqttClientContract;
 use PhpMqtt\Client\Exceptions\MqttClientException;
-use PhpMqtt\Client\Facades\MQTT;
 use PhpMqtt\Client\MqttClient;
 use Throwable;
 
@@ -45,8 +45,12 @@ class MqttSubscribeCommand extends Command
 
     private ?MqttClientContract $client = null;
 
-    public function handle(MqttMessageHandler $handler): int
+    private ConnectionManager $connections;
+
+    public function handle(MqttMessageHandler $handler, ConnectionManager $connections): int
     {
+        $this->connections = $connections;
+
         $this->stopTelescopeRecording();
 
         $this->trap([SIGTERM, SIGINT], function (): void {
@@ -59,7 +63,7 @@ class MqttSubscribeCommand extends Command
 
         while (! $this->shouldStop) {
             try {
-                $this->client = MQTT::connection();
+                $this->client = $this->connections->connection();
                 $this->client->registerMessageReceivedEventHandler(
                     fn (MqttClientContract $client, string $topic, string $message) => $this->queueMessage($handler, $topic, $message),
                 );
@@ -149,7 +153,7 @@ class MqttSubscribeCommand extends Command
     private function disconnectQuietly(): void
     {
         try {
-            MQTT::disconnect();
+            $this->connections->disconnect();
         } catch (MqttClientException) {
             // The connection is already gone.
         }

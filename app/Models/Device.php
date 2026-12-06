@@ -8,6 +8,7 @@ use Illuminate\Contracts\Auth\Authenticatable as AuthenticatableContract;
 use Illuminate\Database\Eloquent\Concerns\HasUuids;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Laravel\Sanctum\HasApiTokens;
 use Stancl\Tenancy\Database\Concerns\BelongsToTenant;
@@ -44,6 +45,17 @@ class Device extends Model implements AuthenticatableContract
         return [
             'is_active' => 'boolean',
         ];
+    }
+
+    /**
+     * The device's company. Overrides BelongsToTenant's untyped relation
+     * with the same definition, so the related model is known statically.
+     *
+     * @return BelongsTo<Company, $this>
+     */
+    public function tenant(): BelongsTo
+    {
+        return $this->belongsTo(Company::class, 'tenant_id');
     }
 
     /**

@@ -22,7 +22,7 @@ class StoreReadingBatchRequest extends FormRequest
      */
     public function authorize(): Response
     {
-        $principal = $this->user();
+        $principal = $this->user('sanctum');
 
         if (! $principal instanceof Device) {
             return Response::deny('Only devices can submit readings.');
@@ -48,7 +48,7 @@ class StoreReadingBatchRequest extends FormRequest
      */
     public function device(): Device
     {
-        $principal = $this->user();
+        $principal = $this->user('sanctum');
 
         if (! $principal instanceof Device) {
             throw new LogicException('device() is only available after authorization.');

@@ -57,8 +57,14 @@ class User extends Authenticatable
         ];
     }
 
+    /**
+     * Every role is listed explicitly, so adding a role to UserRole makes
+     * static analysis flag this method until the new role is decided.
+     */
     public function isAdmin(): bool
     {
-        return $this->role === UserRole::Admin;
+        return match ($this->role) {
+            UserRole::Admin => true,
+        };
     }
 }
